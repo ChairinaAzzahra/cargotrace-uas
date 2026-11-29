@@ -134,22 +134,51 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
         <!-- Interactive Leaflet Map (2 Columns) -->
         <div class="lg:col-span-2 bg-white rounded-2xl p-6 border border-beige-300/60 shadow-sm flex flex-col">
-            <div class="flex items-center justify-between mb-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
-                    <h3 class="font-bold text-navy-950 text-base">Global Route & Waypoint Visibility</h3>
-                    <p class="text-xs text-slate-500">Leaflet.js + OpenStreetMap dynamic tracking route</p>
+                    <div class="flex items-center space-x-2">
+                        <h3 class="font-bold text-navy-950 text-base">Live Route & Waypoint Tracking</h3>
+                        <span id="live-status-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            <span id="live-dot" class="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-ping"></span>
+                            LIVE
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500">Leaflet.js + OpenStreetMap real-time telemetry polling (5s)</p>
                 </div>
-                <div class="text-xs font-mono text-slate-400">
-                    {{ $shipment->origin->code }} &rarr; {{ $shipment->destination->code }}
+                <div class="flex items-center space-x-2">
+                    <button type="button" id="btn-focus-live" class="px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-xs font-semibold hover:bg-sky-100 transition">
+                        Focus Live Pin
+                    </button>
+                    <button type="button" id="btn-toggle-live" class="px-2.5 py-1.5 rounded-lg bg-navy-900 text-beige-100 text-xs font-semibold hover:bg-navy-800 transition">
+                        Live: ON
+                    </button>
+                    <span class="text-xs font-mono text-slate-400 pl-1">
+                        {{ $shipment->origin->code }} &rarr; {{ $shipment->destination->code }}
+                    </span>
                 </div>
             </div>
 
             <!-- Leaflet Map Canvas -->
             <div id="shipmentMap" class="w-full h-96 rounded-xl border border-beige-200 z-10"></div>
 
-            <div class="mt-3 flex items-center justify-between text-[11px] text-slate-500">
-                <div class="flex items-center space-x-4">
+            <!-- Live Telemetry Bar -->
+            <div class="mt-3 p-3 rounded-xl bg-beige-50 border border-beige-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="flex items-center space-x-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0"></span>
+                    <span class="font-bold text-navy-950">Current Position:</span>
+                    <span id="live-position-label" class="text-slate-700 truncate">Loading live position...</span>
+                </div>
+                <div class="flex items-center space-x-4 text-[11px] text-slate-600 font-mono shrink-0">
+                    <span id="live-coords">-- , --</span>
+                    <span>Progress: <strong id="live-progress" class="text-navy-900">--%</strong></span>
+                    <span>Synced: <strong id="live-synced" class="text-emerald-700">--:--:--</strong></span>
+                </div>
+            </div>
+
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <div class="flex flex-wrap items-center gap-4">
                     <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-navy-900 inline-block mr-1.5"></span> Origin: {{ $shipment->origin->city }}</span>
+                    <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-sky-600 inline-block mr-1.5"></span> Live Position</span>
                     <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-emerald-600 inline-block mr-1.5"></span> Waypoint Events</span>
                     <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-amber-600 inline-block mr-1.5"></span> Destination: {{ $shipment->destination->city }}</span>
                 </div>
@@ -483,6 +512,22 @@
             animation: waypointPop 0.4s ease forwards;
         }
 
+        /* Live carrier radar pulse */
+        @keyframes liveRadar {
+            0%   { transform: translate(-50%, -50%) scale(0.8); opacity: 0.85; }
+            100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
+        }
+        .live-radar-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(2, 132, 199, 0.4);
+            animation: liveRadar 1.6s ease-out infinite;
+        }
+
         /* Leaflet popup styling override */
         .leaflet-popup-content b { color: #0f172a; }
         .popup-badge {
@@ -602,16 +647,64 @@
                         </span>
                     </div>`);
 
-            // ── Tracking EVENT waypoints ───────────────────────────────────
-            @foreach ($shipment->trackingEvents as $ev)
-                @if ($ev->latitude && $ev->longitude)
-                    routePoints.push([{{ $ev->latitude }}, {{ $ev->longitude }}]);
+            // ── Dynamic layers for Live Tracking ──────────────────────────
+            const waypointsLayer = L.layerGroup().addTo(map);
+            let plannedPolyline = null;
+            let liveProgressLine = null;
+            let liveMarker = null;
+            let lastLiveCoords = [originLat, originLng];
+            let isLiveEnabled = true;
+            let liveInterval = null;
+            let hasInitialFit = false;
 
-                    const wpIcon_{{ $loop->index }} = L.divIcon({
+            const liveIcon = L.divIcon({
+                className: '',
+                html: `<div style="position:relative;width:34px;height:34px;">
+                        <div class="live-radar-ring"></div>
+                        <div style="
+                            position:absolute; top:50%; left:50%;
+                            transform:translate(-50%,-50%);
+                            width:22px; height:22px;
+                            background:#0284c7;
+                            border:3px solid #ffffff;
+                            border-radius:50%;
+                            box-shadow:0 3px 10px rgba(2,132,199,0.55);
+                            display:flex; align-items:center; justify-content:center;">
+                            <div style="width:6px;height:6px;background:white;border-radius:50%;"></div>
+                        </div>
+                    </div>`,
+                iconSize: [34, 34],
+                iconAnchor: [17, 17],
+                popupAnchor: [0, -18]
+            });
+
+            function escapeHtml(str) {
+                if (!str) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function renderTrackingState(data) {
+                waypointsLayer.clearLayers();
+                if (plannedPolyline) map.removeLayer(plannedPolyline);
+                if (liveProgressLine) map.removeLayer(liveProgressLine);
+
+                const fullRoute = [[originLat, originLng]];
+                const completedRoute = [[originLat, originLng]];
+
+                (data.waypoints || []).forEach(function (wp) {
+                    const pt = [wp.latitude, wp.longitude];
+                    fullRoute.push(pt);
+                    completedRoute.push(pt);
+
+                    const wpIcon = L.divIcon({
                         className: '',
                         html: `<div class="waypoint-dot" style="
                             width:14px; height:14px;
-                            background:{{ $ev->is_exception ? '#e11d48' : '#059669' }};
+                            background:${wp.is_exception ? '#e11d48' : '#059669'};
                             border:2px solid white;
                             border-radius:50%;
                             box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
@@ -620,48 +713,136 @@
                         popupAnchor: [0, -10]
                     });
 
-                    L.marker([{{ $ev->latitude }}, {{ $ev->longitude }}], { icon: wpIcon_{{ $loop->index }} })
-                        .addTo(map)
+                    L.marker(pt, { icon: wpIcon })
+                        .addTo(waypointsLayer)
                         .bindPopup(`
                             <div style="min-width:160px;">
-                                <span class="popup-badge" style="{{ $ev->is_exception ? 'background:#fce7f3;color:#9d174d;' : 'background:#d1fae5;color:#065f46;' }}">
-                                    {{ $ev->is_exception ? '⚠️ EXCEPTION' : '✅ CHECKPOINT' }}
+                                <span class="popup-badge" style="${wp.is_exception ? 'background:#fce7f3;color:#9d174d;' : 'background:#d1fae5;color:#065f46;'}">
+                                    ${wp.is_exception ? '⚠️ EXCEPTION' : '✅ CHECKPOINT'}
                                 </span><br>
-                                <b style="font-size:12px;">{{ $ev->event_type }}</b><br>
-                                <span style="font-size:11px;color:#64748b;">{{ $ev->event_time->format('d M Y H:i') }}</span><br>
-                                <span style="font-size:12px;">{{ addslashes($ev->description) }}</span>
+                                <b style="font-size:12px;">${escapeHtml(wp.event_type)}</b><br>
+                                <span style="font-size:11px;color:#64748b;">${escapeHtml(wp.event_time)}</span><br>
+                                <span style="font-size:12px;">${escapeHtml(wp.description)}</span>
                             </div>`);
-                @endif
-            @endforeach
+                });
 
-            routePoints.push([destLat, destLng]);
+                fullRoute.push([destLat, destLng]);
 
-            // ── Route polyline ─────────────────────────────────────────────
-            const polyline = L.polyline(routePoints, {
-                color: '#1e3a8a',
-                weight: 3,
-                opacity: 0.75,
-                dashArray: '8, 6'
-            }).addTo(map);
+                // Planned route (dashed navy)
+                plannedPolyline = L.polyline(fullRoute, {
+                    color: '#1e3a8a',
+                    weight: 3,
+                    opacity: 0.45,
+                    dashArray: '8, 6'
+                }).addTo(map);
+
+                // Completed live route (solid sky blue)
+                const pos = data.current_position;
+                lastLiveCoords = [pos.latitude, pos.longitude];
+                completedRoute.push(lastLiveCoords);
+
+                liveProgressLine = L.polyline(completedRoute, {
+                    color: '#0284c7',
+                    weight: 4,
+                    opacity: 0.9
+                }).addTo(map);
+
+                // Update or create Live Position Marker
+                const livePopupHtml = `
+                    <div style="min-width:180px;">
+                        <span class="popup-badge" style="background:#e0f2fe;color:#0369a1;">📡 LIVE POSITION</span><br>
+                        <b style="font-size:12px;">${escapeHtml(data.shipment_number)} (${escapeHtml(data.current_status)})</b><br>
+                        <span style="font-size:12px;color:#334155;">${escapeHtml(pos.label)}</span><br>
+                        <span style="font-size:11px;color:#64748b;">Lat: ${pos.latitude.toFixed(4)}, Lng: ${pos.longitude.toFixed(4)}</span>
+                    </div>`;
+
+                if (liveMarker) {
+                    liveMarker.setLatLng(lastLiveCoords).setPopupContent(livePopupHtml);
+                } else {
+                    liveMarker = L.marker(lastLiveCoords, { icon: liveIcon, zIndexOffset: 1000 })
+                        .addTo(map)
+                        .bindPopup(livePopupHtml);
+                }
+
+                // Update Telemetry Bar
+                document.getElementById('live-position-label').textContent = pos.label;
+                document.getElementById('live-coords').textContent = `${pos.latitude.toFixed(4)}, ${pos.longitude.toFixed(4)}`;
+                document.getElementById('live-progress').textContent = `${data.progress_percent}%`;
+                document.getElementById('live-synced').textContent = data.synced_at;
+
+                if (!hasInitialFit) {
+                    map.fitBounds(plannedPolyline.getBounds(), { padding: [50, 50] });
+                    hasInitialFit = true;
+                }
+            }
+
+            async function fetchLiveTracking() {
+                try {
+                    const res = await fetch('{{ route("shipments.live-tracking", $shipment) }}', {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    renderTrackingState(data);
+                } catch (err) {
+                    console.warn('Live tracking sync skipped:', err);
+                }
+            }
 
             // ── Map legend ────────────────────────────────────────────────
             const legend = L.control({ position: 'bottomright' });
             legend.onAdd = function () {
                 const div = L.DomUtil.create('div');
-                div.style.cssText = 'background:white;padding:10px 14px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.2);font-size:11px;line-height:1.9;min-width:140px;';
+                div.style.cssText = 'background:white;padding:10px 14px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.2);font-size:11px;line-height:1.9;min-width:145px;';
                 div.innerHTML = `
                     <div style="font-weight:700;color:#0f172a;margin-bottom:4px;font-size:12px;">📍 Map Legend</div>
                     <div><span style="display:inline-block;width:12px;height:12px;background:#0f172a;border-radius:50% 50% 50% 0;transform:rotate(-45deg);vertical-align:middle;margin-right:6px;"></span>Origin / Pickup</div>
+                    <div><span style="display:inline-block;width:11px;height:11px;background:#0284c7;border-radius:50%;vertical-align:middle;margin-right:6px;"></span>Live Position</div>
                     <div><span style="display:inline-block;width:12px;height:12px;background:#d97706;border-radius:50% 50% 50% 0;transform:rotate(-45deg);vertical-align:middle;margin-right:6px;"></span>Delivery Point</div>
                     <div><span style="display:inline-block;width:11px;height:11px;background:#059669;border-radius:50%;vertical-align:middle;margin-right:6px;"></span>Checkpoint</div>
                     <div><span style="display:inline-block;width:11px;height:11px;background:#e11d48;border-radius:50%;vertical-align:middle;margin-right:6px;"></span>Exception</div>
-                    <div><span style="display:inline-block;width:22px;height:3px;background:#1e3a8a;border-top:2px dashed #1e3a8a;vertical-align:middle;margin-right:6px;"></span>Route</div>`;
+                    <div><span style="display:inline-block;width:22px;height:3px;background:#0284c7;vertical-align:middle;margin-right:6px;"></span>Completed Route</div>
+                    <div><span style="display:inline-block;width:22px;height:3px;border-top:2px dashed #1e3a8a;vertical-align:middle;margin-right:6px;"></span>Planned Route</div>`;
                 return div;
             };
             legend.addTo(map);
 
-            // ── Fit map bounds ─────────────────────────────────────────────
-            map.fitBounds(polyline.getBounds(), { padding: [50, 50] });
+            // ── Controls: Toggle Live & Focus Live Pin ────────────────────
+            const toggleBtn = document.getElementById('btn-toggle-live');
+            const liveBadge = document.getElementById('live-status-badge');
+            const liveDot = document.getElementById('live-dot');
+
+            function startPolling() {
+                if (liveInterval) clearInterval(liveInterval);
+                liveInterval = setInterval(fetchLiveTracking, 5000);
+            }
+
+            toggleBtn.addEventListener('click', function () {
+                isLiveEnabled = !isLiveEnabled;
+                if (isLiveEnabled) {
+                    toggleBtn.textContent = 'Live: ON';
+                    toggleBtn.classList.replace('bg-slate-600', 'bg-navy-900');
+                    liveBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300';
+                    liveDot.classList.add('animate-ping');
+                    fetchLiveTracking();
+                    startPolling();
+                } else {
+                    clearInterval(liveInterval);
+                    toggleBtn.textContent = 'Live: OFF';
+                    toggleBtn.classList.replace('bg-navy-900', 'bg-slate-600');
+                    liveBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-300';
+                    liveDot.classList.remove('animate-ping');
+                }
+            });
+
+            document.getElementById('btn-focus-live').addEventListener('click', function () {
+                map.flyTo(lastLiveCoords, 7, { duration: 1.0 });
+                if (liveMarker) liveMarker.openPopup();
+            });
+
+            // Initial load + start 5s polling
+            fetchLiveTracking();
+            startPolling();
         });
     </script>
     @endpush

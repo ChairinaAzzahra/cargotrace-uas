@@ -17,6 +17,7 @@ use App\Services\ExceptionService;
 use App\Services\ShipmentService;
 use App\Services\TrackingService;
 use App\Services\WeatherService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -135,6 +136,73 @@ class ShipmentController extends Controller
             'weatherData' => $weatherData,
             'weatherLocation' => $weatherLocation,
             'locations' => Location::orderBy('name')->get(),
+        ]);
+    }
+
+    /**
+     * Live tracking telemetry endpoint for real-time map polling.
+     */
+    public function liveTracking(Shipment $shipment): JsonResponse
+    {
+        $this->authorize('view', $shipment);
+
+        $shipment->load([
+            'origin',
+            'destination',
+            'trackingEvents' => fn ($q) => $q->orderBy('event_time', 'asc'),
+            'trackingEvents.location',
+        ]);
+
+        $waypoints = $shipment->trackingEvents
+            ->filter(fn ($ev) => $ev->latitude !== null && $ev->longitude !== null)
+            ->values()
+            ->map(fn ($ev) => [
+                'id' => $ev->id,
+                'event_type' => $ev->event_type,
+                'description' => $ev->description,
+                'event_time' => $ev->event_time->format('d M Y H:i'),
+                'is_exception' => (bool) $ev->is_exception,
+                'latitude' => (float) $ev->latitude,
+                'longitude' => (float) $ev->longitude,
+                'location_name' => $ev->location?->name,
+            ]);
+
+        $statusProgress = [
+            'CREATED' => 10,
+            'BOOKED' => 25,
+            'PICKED_UP' => 45,
+            'IN_TRANSIT' => 75,
+            'DELIVERED' => 100,
+        ];
+
+        $latestWaypoint = $waypoints->last();
+
+        if ($shipment->current_status === 'DELIVERED') {
+            $currentLat = (float) $shipment->destination->latitude;
+            $currentLng = (float) $shipment->destination->longitude;
+            $currentLabel = "Delivered at {$shipment->destination->name}";
+        } elseif ($latestWaypoint) {
+            $currentLat = $latestWaypoint['latitude'];
+            $currentLng = $latestWaypoint['longitude'];
+            $currentLabel = "{$latestWaypoint['event_type']} — {$latestWaypoint['description']}";
+        } else {
+            $currentLat = (float) $shipment->origin->latitude;
+            $currentLng = (float) $shipment->origin->longitude;
+            $currentLabel = "Awaiting departure at {$shipment->origin->name}";
+        }
+
+        return response()->json([
+            'shipment_number' => $shipment->shipment_number,
+            'current_status' => $shipment->current_status,
+            'delay_status' => $shipment->delay_status,
+            'progress_percent' => $statusProgress[$shipment->current_status] ?? 0,
+            'current_position' => [
+                'latitude' => $currentLat,
+                'longitude' => $currentLng,
+                'label' => $currentLabel,
+            ],
+            'waypoints' => $waypoints,
+            'synced_at' => now()->format('H:i:s'),
         ]);
     }
 

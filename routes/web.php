@@ -19,6 +19,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Shipments Visibility & Operations
     Route::resource('shipments', ShipmentController::class);
+    Route::get('/shipments/{shipment}/live-tracking', [ShipmentController::class, 'liveTracking'])
+        ->name('shipments.live-tracking');
     Route::post('/shipments/{shipment}/transition', [ShipmentController::class, 'transition'])
         ->name('shipments.transition')
         ->middleware('role:admin,operator');

@@ -1,4 +1,10 @@
 <x-guest-layout>
+    <div class="mb-5 pb-4 border-b border-beige-200">
+        <span class="inline-block px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-amber-600 text-white">New Customer</span>
+        <h2 class="mt-1.5 text-lg font-extrabold text-navy-950">Create Customer Account</h2>
+        <p class="text-xs text-slate-500">Register to access your CargoTrace shipment tracking portal.</p>
+    </div>
+
     <form method="POST" action="{{ route('register') }}">
         @csrf
 

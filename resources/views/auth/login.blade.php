@@ -43,6 +43,13 @@
                 {{ __('Log in') }}
             </x-primary-button>
         </div>
+
+        <div class="mt-4 text-center text-xs text-slate-600">
+            New customer?
+            <a href="{{ route('register') }}" class="font-bold text-navy-900 hover:underline">
+                Register an account here
+            </a>
+        </div>
     </form>
 
     <!-- Demo Accounts Info Box -->

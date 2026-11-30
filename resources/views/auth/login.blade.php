@@ -44,4 +44,44 @@
             </x-primary-button>
         </div>
     </form>
+
+    <!-- Demo Accounts Info Box -->
+    <div class="mt-6 pt-5 border-t border-beige-200">
+        <div class="rounded-xl bg-beige-50 border border-beige-300/80 p-4">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-navy-950">Demo Accounts</span>
+                <span class="text-[11px] font-mono text-slate-500">Password: <strong class="text-navy-900">password</strong></span>
+            </div>
+            <div class="space-y-2 text-xs">
+                <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-beige-200">
+                    <div>
+                        <span class="inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-navy-900 text-beige-100 mr-1.5">Admin</span>
+                        <span class="font-mono text-slate-700">admin@cargotrace.com</span>
+                    </div>
+                    <button type="button" onclick="fillDemoLogin('admin@cargotrace.com')" class="text-[11px] font-bold text-navy-800 hover:text-navy-950 underline">Use</button>
+                </div>
+                <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-beige-200">
+                    <div>
+                        <span class="inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-sky-700 text-white mr-1.5">Operator</span>
+                        <span class="font-mono text-slate-700">operator@cargotrace.com</span>
+                    </div>
+                    <button type="button" onclick="fillDemoLogin('operator@cargotrace.com')" class="text-[11px] font-bold text-navy-800 hover:text-navy-950 underline">Use</button>
+                </div>
+                <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-beige-200">
+                    <div>
+                        <span class="inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-600 text-white mr-1.5">Customer</span>
+                        <span class="font-mono text-slate-700">customer@globaltrade.com</span>
+                    </div>
+                    <button type="button" onclick="fillDemoLogin('customer@globaltrade.com')" class="text-[11px] font-bold text-navy-800 hover:text-navy-950 underline">Use</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function fillDemoLogin(email) {
+            document.getElementById('email').value = email;
+            document.getElementById('password').value = 'password';
+        }
+    </script>
 </x-guest-layout>

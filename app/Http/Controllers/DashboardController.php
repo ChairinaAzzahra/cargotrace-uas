@@ -77,6 +77,70 @@ class DashboardController extends Controller
             ->take(6)
             ->get();
 
+        // Shipments for Global Live Tracking Map (above KPIs)
+        $mapShipments = (clone $shipmentsQuery)
+            ->with([
+                'carrier',
+                'origin',
+                'destination',
+                'trackingEvents' => fn ($q) => $q->orderBy('event_time', 'asc'),
+            ])
+            ->latest()
+            ->get()
+            ->map(function ($s) {
+                $waypoints = $s->trackingEvents
+                    ->filter(fn ($ev) => $ev->latitude !== null && $ev->longitude !== null)
+                    ->values();
+                $latestWp = $waypoints->last();
+
+                if ($s->current_status === Shipment::STATUS_DELIVERED) {
+                    $liveLat = (float) $s->destination->latitude;
+                    $liveLng = (float) $s->destination->longitude;
+                    $liveLabel = 'Delivered at ' . $s->destination->name;
+                } elseif ($latestWp) {
+                    $liveLat = (float) $latestWp->latitude;
+                    $liveLng = (float) $latestWp->longitude;
+                    $liveLabel = $latestWp->event_type . ' — ' . $latestWp->description;
+                } else {
+                    $liveLat = (float) $s->origin->latitude;
+                    $liveLng = (float) $s->origin->longitude;
+                    $liveLabel = 'Origin: ' . $s->origin->name;
+                }
+
+                return [
+                    'id' => $s->id,
+                    'shipment_number' => $s->shipment_number,
+                    'status' => $s->current_status,
+                    'delay_status' => $s->delay_status,
+                    'carrier' => $s->carrier->name,
+                    'origin' => [
+                        'name' => $s->origin->name,
+                        'city' => $s->origin->city,
+                        'code' => $s->origin->code,
+                        'lat' => (float) $s->origin->latitude,
+                        'lng' => (float) $s->origin->longitude,
+                    ],
+                    'destination' => [
+                        'name' => $s->destination->name,
+                        'city' => $s->destination->city,
+                        'code' => $s->destination->code,
+                        'lat' => (float) $s->destination->latitude,
+                        'lng' => (float) $s->destination->longitude,
+                    ],
+                    'live' => [
+                        'lat' => $liveLat,
+                        'lng' => $liveLng,
+                        'label' => $liveLabel,
+                    ],
+                    'waypoints' => $waypoints->map(fn ($w) => [
+                        'lat' => (float) $w->latitude,
+                        'lng' => (float) $w->longitude,
+                    ])->all(),
+                    'url' => route('shipments.show', $s),
+                ];
+            })
+            ->values();
+
         return view('dashboard', [
             'totalShipments' => $totalShipments,
             'inTransitCount' => $inTransitCount,
@@ -89,6 +153,7 @@ class DashboardController extends Controller
             'statusCounts' => $allStatuses,
             'carrierCounts' => $carrierCounts,
             'recentShipments' => $recentShipments,
+            'mapShipments' => $mapShipments,
         ]);
     }
 }

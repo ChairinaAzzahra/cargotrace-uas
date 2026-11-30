@@ -16,6 +16,39 @@
         </div>
     </x-slot>
 
+    <!-- Global Live Tracking Map (Above KPI Totals) -->
+    <div class="bg-white rounded-2xl p-6 border border-beige-300/60 shadow-sm mb-8">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+                <div class="flex items-center space-x-2">
+                    <h2 class="font-bold text-navy-950 text-lg">Global Live Shipment Tracking Map</h2>
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-ping"></span>
+                        LIVE
+                    </span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Click any shipment pin to inspect live position or open its full journey detail</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" data-map-filter="ALL" class="map-filter-btn px-3 py-1.5 rounded-lg bg-navy-900 text-beige-100 font-semibold transition">All ({{ count($mapShipments) }})</button>
+                <button type="button" data-map-filter="IN_TRANSIT" class="map-filter-btn px-3 py-1.5 rounded-lg bg-beige-100 text-slate-700 hover:bg-beige-200 font-semibold transition">In Transit</button>
+                <button type="button" data-map-filter="DELAYED" class="map-filter-btn px-3 py-1.5 rounded-lg bg-beige-100 text-slate-700 hover:bg-beige-200 font-semibold transition">Delayed</button>
+                <button type="button" data-map-filter="DELIVERED" class="map-filter-btn px-3 py-1.5 rounded-lg bg-beige-100 text-slate-700 hover:bg-beige-200 font-semibold transition">Delivered</button>
+            </div>
+        </div>
+
+        <div id="dashboardTrackingMap" class="w-full h-80 sm:h-96 rounded-xl border border-beige-200 z-10"></div>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div class="flex flex-wrap items-center gap-4">
+                <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-navy-900 inline-block mr-1.5"></span> Origin</span>
+                <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-sky-600 inline-block mr-1.5"></span> Live Position</span>
+                <span class="flex items-center"><span class="w-3 h-3 rounded-full bg-amber-600 inline-block mr-1.5"></span> Delivery Point</span>
+            </div>
+            <span>Click a marker &rarr; <strong>View Detail Track</strong> to open route timeline &amp; live telemetry</span>
+        </div>
+    </div>
+
     <!-- Top KPI Cards Grid -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-8">
         <!-- Total Shipments -->
@@ -199,9 +232,25 @@
                                 <div class="text-[11px] text-slate-500 mt-0.5">ETA: {{ $shipment->estimated_arrival_at?->format('M d, H:i') ?? $shipment->expected_arrival_at->format('M d, H:i') }}</div>
                             </td>
                             <td class="px-6 py-4 text-right">
-                                <a href="{{ route('shipments.show', $shipment) }}" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-beige-100 hover:bg-navy-800 shadow-sm transition">
-                                    Track &rarr;
-                                </a>
+                                <div class="flex items-center justify-end space-x-2">
+                                    <a href="{{ route('shipments.show', $shipment) }}" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-beige-100 hover:bg-navy-800 shadow-sm transition">
+                                        Track &rarr;
+                                    </a>
+                                    @if (Auth::user()->isAdmin() || Auth::user()->isOperator())
+                                        <a href="{{ route('shipments.edit', $shipment) }}" class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-beige-200 text-navy-900 hover:bg-beige-300 transition">
+                                            Edit
+                                        </a>
+                                    @endif
+                                    @if (Auth::user()->isAdmin())
+                                        <form method="POST" action="{{ route('shipments.destroy', $shipment) }}" class="inline" onsubmit="return confirm('Delete shipment {{ $shipment->shipment_number }}?');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+                                                Delete
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -272,6 +321,117 @@
                     }
                 }
             });
+
+            // Global Dashboard Live Tracking Map
+            const mapShipments = @json($mapShipments);
+            const dashMap = L.map('dashboardTrackingMap').setView([15, 60], 2);
+
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(dashMap);
+
+            const dashLayerGroup = L.layerGroup().addTo(dashMap);
+
+            function escapeDashHtml(str) {
+                if (!str) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function renderDashboardMap(filter) {
+                dashLayerGroup.clearLayers();
+                const bounds = [];
+
+                const filtered = mapShipments.filter(function (s) {
+                    if (filter === 'ALL') return true;
+                    if (filter === 'DELAYED') return s.delay_status === 'DELAYED';
+                    return s.status === filter;
+                });
+
+                filtered.forEach(function (s) {
+                    const routeCoords = [[s.origin.lat, s.origin.lng]];
+                    (s.waypoints || []).forEach(function (w) {
+                        routeCoords.push([w.lat, w.lng]);
+                    });
+                    routeCoords.push([s.destination.lat, s.destination.lng]);
+
+                    routeCoords.forEach(function (pt) { bounds.push(pt); });
+
+                    // Route polyline
+                    L.polyline(routeCoords, {
+                        color: s.delay_status === 'DELAYED' ? '#e11d48' : '#1e3a8a',
+                        weight: 2.5,
+                        opacity: 0.55,
+                        dashArray: '6, 5'
+                    }).addTo(dashLayerGroup);
+
+                    // Origin marker
+                    L.circleMarker([s.origin.lat, s.origin.lng], {
+                        radius: 5,
+                        fillColor: '#0f172a',
+                        color: '#ffffff',
+                        weight: 1.5,
+                        fillOpacity: 1
+                    }).addTo(dashLayerGroup).bindPopup(
+                        `<b>ORIGIN: ${escapeDashHtml(s.origin.city)}</b><br>${escapeDashHtml(s.shipment_number)}<br><a href="${s.url}" style="color:#1e3a8a;font-weight:700;text-decoration:underline;">View Detail Track &rarr;</a>`
+                    );
+
+                    // Destination / Delivery marker
+                    L.circleMarker([s.destination.lat, s.destination.lng], {
+                        radius: 6,
+                        fillColor: '#d97706',
+                        color: '#ffffff',
+                        weight: 2,
+                        fillOpacity: 1
+                    }).addTo(dashLayerGroup).bindPopup(
+                        `<b>DELIVERY: ${escapeDashHtml(s.destination.city)}</b><br>${escapeDashHtml(s.shipment_number)}<br><a href="${s.url}" style="color:#1e3a8a;font-weight:700;text-decoration:underline;">View Detail Track &rarr;</a>`
+                    );
+
+                    // Live position marker
+                    const livePin = L.divIcon({
+                        className: '',
+                        html: `<div style="width:18px;height:18px;background:#0284c7;border:2.5px solid #ffffff;border-radius:50%;box-shadow:0 0 0 5px rgba(2,132,199,0.28);"></div>`,
+                        iconSize: [18, 18],
+                        iconAnchor: [9, 9],
+                        popupAnchor: [0, -10]
+                    });
+
+                    L.marker([s.live.lat, s.live.lng], { icon: livePin })
+                        .addTo(dashLayerGroup)
+                        .bindPopup(`
+                            <div style="min-width:190px;">
+                                <div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeDashHtml(s.shipment_number)}</div>
+                                <div style="font-size:11px;color:#475569;margin-bottom:4px;">${escapeDashHtml(s.origin.city)} &rarr; ${escapeDashHtml(s.destination.city)}</div>
+                                <div style="font-size:11px;margin-bottom:6px;">
+                                    <span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-weight:700;">${escapeDashHtml(s.status)}</span>
+                                    ${s.delay_status === 'DELAYED' ? '<span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#ffe4e6;color:#be123c;font-weight:700;margin-left:4px;">DELAYED</span>' : ''}
+                                </div>
+                                <div style="font-size:11px;color:#334155;margin-bottom:8px;">${escapeDashHtml(s.live.label)}</div>
+                                <a href="${s.url}" style="display:inline-block;padding:5px 10px;background:#0f172a;color:#f5f0e6;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;">View Detail Track &rarr;</a>
+                            </div>
+                        `);
+                });
+
+                if (bounds.length > 0) {
+                    dashMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 6 });
+                }
+            }
+
+            document.querySelectorAll('.map-filter-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    document.querySelectorAll('.map-filter-btn').forEach(function (b) {
+                        b.className = 'map-filter-btn px-3 py-1.5 rounded-lg bg-beige-100 text-slate-700 hover:bg-beige-200 font-semibold transition';
+                    });
+                    btn.className = 'map-filter-btn px-3 py-1.5 rounded-lg bg-navy-900 text-beige-100 font-semibold transition';
+                    renderDashboardMap(btn.getAttribute('data-map-filter'));
+                });
+            });
+
+            renderDashboardMap('ALL');
         });
     </script>
     @endpush

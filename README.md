@@ -142,3 +142,5 @@ php artisan test
 
 
 
+
+Test evidence: see docs/test-evidence.txt (38 tests, 96 assertions, all passing).

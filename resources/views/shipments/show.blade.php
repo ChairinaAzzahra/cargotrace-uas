@@ -159,7 +159,7 @@
             </div>
 
             <!-- Leaflet Map Canvas -->
-            <div id="shipmentMap" class="w-full h-96 rounded-xl border border-beige-200 z-10"></div>
+            <div id="shipmentMap" style="height: 384px; min-height: 384px;" class="w-full rounded-xl border border-beige-200 z-10 bg-slate-100"></div>
 
             <!-- Live Telemetry Bar -->
             <div class="mt-3 p-3 rounded-xl bg-beige-50 border border-beige-200 flex flex-wrap items-center justify-between gap-3 text-xs">

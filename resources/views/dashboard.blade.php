@@ -37,7 +37,7 @@
             </div>
         </div>
 
-        <div id="dashboardTrackingMap" class="w-full h-80 sm:h-96 rounded-xl border border-beige-200 z-10"></div>
+        <div id="dashboardTrackingMap" style="height: 380px; min-height: 380px;" class="w-full rounded-xl border border-beige-200 z-10 bg-slate-100"></div>
 
         <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
             <div class="flex flex-wrap items-center gap-4">
@@ -432,6 +432,7 @@
             });
 
             renderDashboardMap('ALL');
+            setTimeout(function () { dashMap.invalidateSize(); }, 200);
         });
     </script>
     @endpush

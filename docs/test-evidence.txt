@@ -1,0 +1,68 @@
+﻿
+   PASS  Tests\Unit\ExampleTest
+  ✓ that true is true
+
+   PASS  Tests\Feature\Auth\AuthenticationTest
+  ✓ login screen can be rendered                                                          0.65s  
+  ✓ users can authenticate using the login screen                                         0.13s  
+  ✓ users can not authenticate with invalid password                                      0.27s  
+  ✓ users can logout                                                                      0.05s  
+
+   PASS  Tests\Feature\Auth\EmailVerificationTest
+  ✓ email verification screen can be rendered                                             0.05s  
+  ✓ email can be verified                                                                 0.04s  
+  ✓ email is not verified with invalid hash                                               0.04s  
+
+   PASS  Tests\Feature\Auth\PasswordConfirmationTest
+  ✓ confirm password screen can be rendered                                               0.06s  
+  ✓ password can be confirmed                                                             0.05s  
+  ✓ password is not confirmed with invalid password                                       0.26s  
+
+   PASS  Tests\Feature\Auth\PasswordResetTest
+  ✓ reset password link screen can be rendered                                            0.06s  
+  ✓ reset password link can be requested                                                  0.26s  
+  ✓ reset password screen can be rendered                                                 0.30s  
+  ✓ password can be reset with valid token                                                0.28s  
+
+   PASS  Tests\Feature\Auth\PasswordUpdateTest
+  ✓ password can be updated                                                               0.04s  
+  ✓ correct password must be provided to update password                                  0.04s  
+
+   PASS  Tests\Feature\Auth\RegistrationTest
+  ✓ registration screen can be rendered                                                   0.06s  
+  ✓ new users can register                                                                0.05s  
+
+   PASS  Tests\Feature\AuthenticationTest
+  ✓ user can login via api with valid credentials                                         0.06s  
+  ✓ user cannot login with invalid password                                               0.05s  
+  ✓ unauthenticated user cannot access protected shipments api                            0.05s  
+
+   PASS  Tests\Feature\EtaDelayTest
+  ✓ on time when estimated arrival is before or equal to expected                         0.05s  
+  ✓ low severity delay under six hours                                                    0.04s  
+  ✓ medium severity delay between six and twenty four hours                               0.07s  
+  ✓ high severity delay above twenty four hours                                           0.05s  
+
+   PASS  Tests\Feature\ExampleTest
+  ✓ the application returns a successful response                                         0.05s  
+
+   PASS  Tests\Feature\ProfileTest
+  ✓ profile page is displayed                                                             0.12s  
+  ✓ profile information can be updated                                                    0.09s  
+  ✓ email verification status is unchanged when the email address is unchanged            0.07s  
+  ✓ user can delete their account                                                         0.06s  
+  ✓ correct password must be provided to delete account                                   0.06s  
+
+   PASS  Tests\Feature\ShipmentLifecycleTest
+  ✓ valid step by step lifecycle transition                                               0.10s  
+  ✓ invalid lifecycle transition is blocked                                               0.05s  
+  ✓ terminal delivered status cannot be reverted                                          0.06s  
+
+   PASS  Tests\Feature\ShipmentManagementTest
+  ✓ operator or admin can create shipment                                                 0.08s  
+  ✓ customer cannot create shipment                                                       0.05s  
+  ✓ customer cannot view another customers shipment                                       0.06s  
+
+  Tests:    38 passed (96 assertions)
+  Duration: 4.76s
+
